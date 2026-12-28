@@ -1,125 +1,43 @@
-# AIStatusMonitor v2
+# AIStatusMonitor
 
-Floating macOS panel showing live status of Codex (ChatGPT desktop, Codex
-view), Antigravity, and Muse sessions: 等你处理 (red) / 运行中 (yellow) /
-已完成未看 (green). Single-file Swift/AppKit app, light theme, width 300
-(compact 264), max 4 rows + overflow, app icons, minute-granularity elapsed,
-unread-completed semantics with clear-all, sounds, collapsed capsule with
-red/yellow/green counts, hover-to-expand (right-click 悬停展开 toggle,
-default on; click expands and pins, hover-leave collapses after 0.6s),
-right-click menu (忽略这一行 / 悬停展开 / 固定展开 / 紧凑模式 / 静音 / 设置… / 关于 / 退出),
-running rows show the current tool/action （跑命令中 / 改文件中 / 搜索中 …),
-draggable
-always-on-top panel with persisted position.
+macOS 悬浮小窗，同时监控多个 AI 工具的会话状态：**Codex**（ChatGPT 桌面版 Codex 视图）、**Antigravity** 和 **Muse**。
 
-## Why v2
+并行开多个 AI 会话时，不用再来回切换窗口看谁跑完了、谁在等你批准。
 
-v1 reconstructed state from hook events. Missing events (Antigravity approval
-dialogs emit no hook; Muse self-reports are voluntary) forced guessing and a
-stream of patches. v2 reads each app's own native local state instead — the
-source of truth — so approval/question/completion states are exact, titles
-and previews come from the same place, and internal/subagent threads are
-filtered by the apps' own metadata.
+## 状态一览
 
-## Architecture
+- 🟠 **等你处理** — 等待批准命令/文件修改，或等你回答问题
+- 🔵 **运行中** — 正在思考或执行工具，行内显示当前动作（跑命令中 / 改文件中 / 搜索中…）
+- 🟢 **已完成 · 未看** — 跑完了还没看，点击跳转后清除
 
-```
-CodexMonitor        ~/.codex/state_*.sqlite (threads) + rollout-*.jsonl tails
-AntigravityMonitor  ~/.gemini/antigravity/conversation_summaries.db
-                    + brain/<id>/.system_generated/logs/transcript.jsonl
-MuseMonitor         ~/.ai-status-probe/muse-events.jsonl (self-reports)
-        \           |           /
-         ObservedConversation (unified model)
-                    |
-         StateStore.reconcile  (baseline + acknowledged/dismissed stamps,
-                                persisted to ~/.ai-status-probe/v2-state.json)
-                    |
-         [TaskItem] -> AppKit panel (poll 1.5s on background queue)
+收起时是带三色计数的胶囊，鼠标悬停展开，移开自动收起。点击 Codex 行直达对应会话。
+
+## 特点
+
+- **读原生状态，不猜**：直接只读各应用自己的本地数据库和日志（Codex `~/.codex/state_*.sqlite` + rollout 日志，Antigravity `conversation_summaries.db` + transcript），批准/提问/完成状态准确，子会话自动过滤
+- **纯本地**：不联网、不上传，只读打开数据库，唯一写入的是自己的已读状态文件
+- **单文件 Swift/AppKit**，无第三方依赖，浅色主题，始终置顶，可拖拽并记住位置
+- **设置窗口**：显示哪些应用、行数、宽度、紧凑模式、悬停展开、提示音、消息预览、轮询间隔、开机自启等，改完立即生效
+
+## 构建
+
+需要 macOS 13+ 和 Xcode Command Line Tools。
+
+```bash
+./build-app.sh            # 编译组装 AIStatusMonitor.app
+./build-app.sh --install  # 并安装到 /Applications
 ```
 
-- **Codex**: threads table (archived/subagent filtered in SQL) for title,
-  project, updated time; rollout tail parsed for task_started/task_complete,
-  pending `request_user_input*`/approval events, active work, 3s completion
-  settle window, and last assistant message as preview. Click opens
-  `codex://threads/<id>`.
-- **Antigravity**: conversation_summaries rows (root conversations only);
-  waiting state decoded from `raw_summary` protobuf `waiting_steps`
-  (field 8) for both root and subagent conversations, plus transcript tail
-  checks (`ask_question`, plan feedback, WAITING/APPROVAL). Title/preview
-  from DB columns. Click activates the app (exact jump would need
-  Accessibility permission — deliberately not used).
-- **Muse**: Muse has no local state store or hook, so this adapter parses
-  the metadata-only self-report file Muse appends to
-  (`UserPromptSubmit` / `PermissionRequest` / `PreToolUse`
-  `request_user_input` / `Stop` / `Interrupt` / `SessionEnd`, last 2h).
-  Click activates the Muse app (`hatch://thread/<uuid>` was tested
-  2026-12-28 and does not open the chat on macOS).
-- **StateStore**: green (completed-unread) shows only if completed after the
-  persisted baseline or the session was seen active, and not yet
-  acknowledged; red can be dismissed per stamp. First launch seeds the
-  baseline 2 hours in the past (matching v1's unread window) instead of
-  "now", so currently-unread items still show; historical items older than
-  that never flood in. Stamps prune after 30 days.
-- Sounds: Ping on transition to 等你处理， Glass on running → completed.
-  No sound on first poll. Mute persisted.
+## 说明
 
-## Privacy
+- Muse 没有本地状态库，其状态由 Muse 主动上报到 `~/.ai-status-probe/muse-events.jsonl`；没有上报的会话不会显示。
+- Antigravity 点击只激活应用（精确跳转到会话需要辅助功能权限，暂未实现）。
+- 普通 ChatGPT 对话不在监控范围，只覆盖 Codex 会话。
 
-Local read-only files only. SQLite databases are opened
-`SQLITE_OPEN_READONLY` with `PRAGMA query_only = ON` (with an
-`immutable=1` URI fallback for WAL checkpoint races); transcript/rollout
-files are tail-read. No network, no Accessibility, no screen capture, no
-telemetry. The only writes are `~/.ai-status-probe/v2-state.json` and
-UserDefaults UI prefs (position/collapsed + settings window options).
+## 致谢
 
-## Settings
+架构借鉴 [AITrafficLight](https://github.com/Wuyf5275/AITrafficLight)（MIT）：读取各应用原生本地状态而非 hook 事件。
 
-Header gear button or right-click 设置… opens a settings window (single
-instance, light). All options persist in UserDefaults and apply live:
-which apps to show (Codex/Antigravity/Muse), max rows 2–8 (default 4),
-window width 260/300/340 (default 300, compact = width−36), compact mode,
-hover-to-expand, sound master + per-type （等你处理 / 完成） toggles, preview
-line on/off (off shrinks row height), current-tool label on/off, poll
-interval 1/1.5/3/5s (default 1.5), completed-unread retention
-30min/2h/never (default 2h), and launch-at-login via `SMAppService`
-(reflects actual registration status; needs .app bundle form).
+## License
 
-## Build
-
-```sh
-./build-app.sh            # builds AIStatusMonitor.app (ad-hoc signed)
-./build-app.sh --install  # also copies to /Applications
-# or bare binary:
-swiftc -O -target arm64-apple-macos13.0 -lsqlite3 -o AIStatusMonitor main.swift
-```
-
-Bundle id `com.zh.aistatusmonitor`, `LSUIElement` (no Dock icon), min
-macOS 13. The auto-update channel rebuilds the single file into the
-existing bundle, so settings code stays single-file compatible.
-
-`-lsqlite3` links the system SQLite3 C library used via `import SQLite3`
-(available with Xcode Command Line Tools). macOS 13+ APIs only, no SwiftUI.
-
-## Attribution
-
-Core models and monitors (TaskItem/PersistedState, SQLiteReader,
-TailFileReader, DateParsing, AntigravityMonitor, CodexMonitor, StateStore)
-are adapted from **AITrafficLight** (https://github.com/Wuyf5275/AITrafficLight),
-MIT License, Copyright (c) 2026 AITrafficLight Contributors. Changes: Claude
-Code adapter replaced with the Muse self-report adapter, preview field added
-(Codex last assistant message / Antigravity DB preview), state file moved to
-`~/.ai-status-probe/v2-state.json`, baseline seeded 2h back, UI replaced with
-the v1 light panel. The MIT license text applies to the adapted portions;
-keep this attribution when redistributing.
-
-## Known limits
-
-- Muse coverage depends on voluntary self-reporting; a session that never
-  reports is invisible, and a missed Stop leaves a row until the 30-minute
-  stale cutoff. A scheduled sync from Muse's execution records is the
-  planned fallback if misses recur.
-- Antigravity/Codex state schemas are undocumented local formats; an app
-  update can change columns/fields. Adapters fail soft (empty/cached
-  results) rather than crash.
-- Antigravity and Muse rows activate the app only; no exact-session jump.
-- Codex cloud threads are not covered (would need Accessibility).
+MIT
