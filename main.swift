@@ -2697,7 +2697,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         // LSUIElement app: activate() + floating level + orderFrontRegardless,
         // otherwise the window can open behind other apps / on another Space
         // and look like the menu item did nothing.
-        NSApp.activate()
+        if #available(macOS 14.0, *) { NSApp.activate() }
+        else { NSApp.activate(ignoringOtherApps: true) }
         window?.level = .floating
         window?.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window?.makeKeyAndOrderFront(nil)
