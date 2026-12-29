@@ -21,6 +21,12 @@ import Foundation
 import ServiceManagement
 import SQLite3
 
+/// Button that responds to the first click even when the panel's app is
+/// inactive (otherwise the click only activates and appears swallowed).
+final class FirstMouseButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 let appVersion = "2.1.0"
 
 // MARK: - Models (adapted from AITrafficLight)
@@ -2042,7 +2048,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         container.addSubview(summary)
 
         if unread > 0 {
-            let clearButton = NSButton(title: "清除", target: self,
+            let clearButton = FirstMouseButton(title: "清除", target: self,
                                        action: #selector(clearUnread))
             clearButton.isBordered = false
             clearButton.font = NSFont.systemFont(ofSize: 11)
@@ -2052,7 +2058,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             container.addSubview(clearButton)
         }
 
-        let gearButton = NSButton(frame: NSRect(x: expandedWidth - 84,
+        let gearButton = FirstMouseButton(frame: NSRect(x: expandedWidth - 84,
                                                 y: headerY + 5,
                                                 width: 28, height: 24))
         gearButton.isBordered = false
@@ -2068,7 +2074,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         gearButton.action = #selector(openSettings)
         container.addSubview(gearButton)
 
-        let collapseButton = NSButton(title: "收起", target: self,
+        let collapseButton = FirstMouseButton(title: "收起", target: self,
                                       action: #selector(toggleCollapsed))
         collapseButton.isBordered = false
         collapseButton.font = NSFont.systemFont(ofSize: 11)
@@ -2482,6 +2488,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() {
+
         if settingsWindowController == nil {
             settingsWindowController = SettingsWindowController { [weak self] in
                 self?.applySettings()
@@ -2691,7 +2698,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+
         if window == nil { buildWindow() }
+
         refreshLoginItem()
         refreshAccessibility()
         // LSUIElement app: activate() + floating level + orderFrontRegardless,
@@ -2703,6 +2712,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window?.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window?.makeKeyAndOrderFront(nil)
         window?.orderFrontRegardless()
+
     }
 
     private func buildWindow() {
@@ -2722,7 +2732,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         stack.alignment = .leading
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 18, right: 20)
-        stack.translatesAutoresizingMaskIntoConstraints = false
 
         func section(_ title: String) {
             let label = makeLabel(title, size: 12,
@@ -2807,21 +2816,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
                                 action: #selector(openAccessibilitySettings))
         stack.addArrangedSubview(axButton)
 
-        let scroll = NSScrollView(frame: win.contentLayoutRect)
-        scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false
-        let doc = NSView()
-        doc.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: doc.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
-            doc.widthAnchor.constraint(equalTo: scroll.widthAnchor),
-        ])
-        scroll.documentView = doc
-        win.contentView = scroll
+        // No scroll view: a doc.width == scroll.width constraint looped
+        // layout on the main thread and the window never appeared.
+        stack.frame = win.contentLayoutRect
+        stack.autoresizingMask = [.width, .height]
+        win.contentView = stack
         window = win
+
     }
 
     @objc private func checkboxChanged(_ sender: NSButton) {
