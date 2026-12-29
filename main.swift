@@ -2590,10 +2590,38 @@ enum AntigravityJumper {
             }
             walk(window, depth: 0)
         }
-        guard let target = exact ?? fallback else { return false }
+        guard let target = exact ?? fallback else {
+            return false
+        }
         _ = AXUIElementPerformAction(target.0, kAXRaiseAction as CFString)
         _ = AXUIElementPerformAction(target.1, "AXScrollToVisible" as CFString)
-        return AXUIElementPerformAction(target.1, kAXPressAction as CFString) == .success
+        Thread.sleep(forTimeInterval: 0.15)
+        // AXPress returns success on Antigravity's web sidebar links but
+        // does not navigate; synthesize a real click at the link center.
+        if let center = elementCenter(target.1) {
+            // Only a real HID click navigates Antigravity's web sidebar
+            // (AXPress/AXOpen/postToPid are no-ops). Hide the cursor,
+            // click, then warp it back so it barely shows.
+            let saved = CGEvent(source: nil)?.location ?? center
+            CGDisplayHideCursor(CGMainDisplayID())
+            let src = CGEventSource(stateID: .hidSystemState)
+            CGEvent(mouseEventSource: src, mouseType: .mouseMoved,
+                    mouseCursorPosition: center, mouseButton: .left)?
+                .post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.04)
+            CGEvent(mouseEventSource: src, mouseType: .leftMouseDown,
+                    mouseCursorPosition: center, mouseButton: .left)?
+                .post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.04)
+            CGEvent(mouseEventSource: src, mouseType: .leftMouseUp,
+                    mouseCursorPosition: center, mouseButton: .left)?
+                .post(tap: .cghidEventTap)
+            CGWarpMouseCursorPosition(saved)
+            CGDisplayShowCursor(CGMainDisplayID())
+            return true
+        }
+        let press = AXUIElementPerformAction(target.1, kAXPressAction as CFString)
+        return press == .success
     }
 
     private static func candidateWindows(pid: pid_t) -> [AXUIElement] {
@@ -2656,6 +2684,22 @@ enum AntigravityJumper {
             .replacingOccurrences(of: "…", with: "")
             .replacingOccurrences(of: "...", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func elementCenter(_ el: AXUIElement) -> CGPoint? {
+        var posRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(el, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let posRef, let sizeRef,
+              CFGetTypeID(posRef) == AXValueGetTypeID(),
+              CFGetTypeID(sizeRef) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(posRef as! AXValue, .cgPoint, &point),
+              AXValueGetValue(sizeRef as! AXValue, .cgSize, &size),
+              size.width > 0, size.height > 0 else { return nil }
+        return CGPoint(x: point.x + size.width / 2, y: point.y + size.height / 2)
     }
 
     private static func children(_ el: AXUIElement) -> [AXUIElement] {
@@ -2898,3 +2942,4 @@ let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
+
