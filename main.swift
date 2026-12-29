@@ -2694,8 +2694,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         if window == nil { buildWindow() }
         refreshLoginItem()
         refreshAccessibility()
-        NSApp.activate(ignoringOtherApps: true)
+        // LSUIElement app: activate() + floating level + orderFrontRegardless,
+        // otherwise the window can open behind other apps / on another Space
+        // and look like the menu item did nothing.
+        NSApp.activate()
+        window?.level = .floating
+        window?.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontRegardless()
     }
 
     private func buildWindow() {
