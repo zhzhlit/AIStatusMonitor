@@ -2596,28 +2596,15 @@ enum AntigravityJumper {
         _ = AXUIElementPerformAction(target.0, kAXRaiseAction as CFString)
         _ = AXUIElementPerformAction(target.1, "AXScrollToVisible" as CFString)
         Thread.sleep(forTimeInterval: 0.15)
-        // AXPress returns success on Antigravity's web sidebar links but
-        // does not navigate; synthesize a real click at the link center.
-        if let center = elementCenter(target.1) {
-            // Only a real HID click navigates Antigravity's web sidebar
-            // (AXPress/AXOpen/postToPid are no-ops). Hide the cursor,
-            // click, then warp it back so it barely shows.
-            let saved = CGEvent(source: nil)?.location ?? center
-            CGDisplayHideCursor(CGMainDisplayID())
+        if elementCenter(target.1) != nil {
+            // AXPress is a no-op on Chromium web content. Focus the
+            // link, then send Return to the process (no cursor move).
+            _ = AXUIElementSetAttributeValue(target.1, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            Thread.sleep(forTimeInterval: 0.08)
             let src = CGEventSource(stateID: .hidSystemState)
-            CGEvent(mouseEventSource: src, mouseType: .mouseMoved,
-                    mouseCursorPosition: center, mouseButton: .left)?
-                .post(tap: .cghidEventTap)
+            CGEvent(keyboardEventSource: src, virtualKey: 36, keyDown: true)?.postToPid(pid)
             Thread.sleep(forTimeInterval: 0.04)
-            CGEvent(mouseEventSource: src, mouseType: .leftMouseDown,
-                    mouseCursorPosition: center, mouseButton: .left)?
-                .post(tap: .cghidEventTap)
-            Thread.sleep(forTimeInterval: 0.04)
-            CGEvent(mouseEventSource: src, mouseType: .leftMouseUp,
-                    mouseCursorPosition: center, mouseButton: .left)?
-                .post(tap: .cghidEventTap)
-            CGWarpMouseCursorPosition(saved)
-            CGDisplayShowCursor(CGMainDisplayID())
+            CGEvent(keyboardEventSource: src, virtualKey: 36, keyDown: false)?.postToPid(pid)
             return true
         }
         let press = AXUIElementPerformAction(target.1, kAXPressAction as CFString)
