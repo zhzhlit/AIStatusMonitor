@@ -4,7 +4,8 @@
 // hook events (v1): Codex state SQLite + rollout logs, Antigravity
 // conversation_summaries.db + brain transcripts. Muse has no local state
 // store, so it still uses Muse self-reports (~/.ai-status-probe/muse-events.jsonl).
-// Local read-only files only: no network, no Accessibility, no screen capture.
+// Local read-only files, no network, no screen capture. Accessibility is
+// used only for Antigravity exact-session jump (optional, user-granted).
 //
 // Core models/monitors adapted from AITrafficLight (MIT License,
 // Copyright (c) 2026 AITrafficLight Contributors,
@@ -15,6 +16,7 @@
 // (-lsqlite3 links the system SQLite3 C library used via `import SQLite3`.)
 
 import AppKit
+import ApplicationServices
 import Foundation
 import ServiceManagement
 import SQLite3
@@ -2376,7 +2378,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        // Antigravity/Muse: no session deep link; activate the app.
+        if task.app == .antigravity {
+            // No deep link; exact jump via Accessibility sidebar click
+            // (adapted from AITrafficLight, MIT). Falls back to activate.
+            AntigravityJumper.jump(conversationId: task.conversationId,
+                                   title: task.title)
+            if task.state == .green {
+                stateStore.markRead(task: task)
+                pollNow()
+            }
+            return
+        }
+        // Muse: no session deep link; activate the app.
         // (hatch://thread/<uuid> tested 2026-12-28, does not open the chat.)
         let appName = task.app.bundleAppName
         if let app = NSWorkspace.shared.runningApplications
@@ -2496,11 +2509,181 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// Simple AppKit form. Every change writes UserDefaults and calls
 /// `onChange` so the panel applies it live. Single instance, reused.
+// MARK: - Antigravity exact jump (adapted from AITrafficLight, MIT)
+
+enum AntigravityJumper {
+    static var isTrusted: Bool { AXIsProcessTrusted() }
+
+    /// Activate Antigravity, then click the sidebar link for this
+    /// conversation. AX work runs on a background queue with retries
+    /// (sidebar may need time to render after activation).
+    static func jump(conversationId: String, title: String) {
+        guard let app = runningApp() else {
+            _ = NSWorkspace.shared.launchApplication("Antigravity")
+            return
+        }
+        app.activate(options: [.activateAllWindows])
+        guard isTrusted else {
+            // Prompt once; macOS shows its own dialog. Still just activated.
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+            _ = AXIsProcessTrustedWithOptions(opts as CFDictionary)
+            return
+        }
+        let pid = app.processIdentifier
+        DispatchQueue.global(qos: .userInitiated).async {
+            let deadline = Date().addingTimeInterval(2.0)
+            while Date() < deadline {
+                if focusConversation(pid: pid, id: conversationId, title: title) {
+                    return
+                }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
+    }
+
+    private static func runningApp() -> NSRunningApplication? {
+        let apps = NSWorkspace.shared.runningApplications
+        if let exact = apps.first(where: { $0.bundleIdentifier == "com.google.antigravity" }) {
+            return exact
+        }
+        return apps.first(where: { $0.bundleIdentifier?.hasPrefix("com.google.antigravity") == true })
+            ?? apps.first(where: { $0.localizedName == "Antigravity" })
+    }
+
+    private static func focusConversation(pid: pid_t, id: String, title: String) -> Bool {
+        let windows = candidateWindows(pid: pid)
+        guard !windows.isEmpty else { return false }
+        var exact: (AXUIElement, AXUIElement)?
+        var fallback: (AXUIElement, AXUIElement)?
+        let deadline = Date().addingTimeInterval(0.45)
+        for window in windows {
+            if exact != nil || Date() >= deadline { break }
+            var visited = 0
+            func walk(_ el: AXUIElement, depth: Int) {
+                if exact != nil || depth > 36 || visited > 6000 || Date() >= deadline { return }
+                visited += 1
+                if attr(el, kAXRoleAttribute) == "AXLink" {
+                    let url = attr(el, kAXURLAttribute)
+                    if !url.isEmpty && matchesConversationURL(url, id: id) {
+                        exact = (window, el)
+                        return
+                    }
+                    if fallback == nil && !title.isEmpty {
+                        var cand = attr(el, kAXDescriptionAttribute)
+                        if cand.isEmpty { cand = attr(el, kAXTitleAttribute) }
+                        if cand.isEmpty { cand = firstStaticText(el) }
+                        if titleMatches(cand, title) { fallback = (window, el) }
+                    }
+                    return
+                }
+                for child in children(el) {
+                    if exact != nil || Date() >= deadline { break }
+                    walk(child, depth: depth + 1)
+                }
+            }
+            walk(window, depth: 0)
+        }
+        guard let target = exact ?? fallback else { return false }
+        _ = AXUIElementPerformAction(target.0, kAXRaiseAction as CFString)
+        _ = AXUIElementPerformAction(target.1, "AXScrollToVisible" as CFString)
+        return AXUIElementPerformAction(target.1, kAXPressAction as CFString) == .success
+    }
+
+    private static func candidateWindows(pid: pid_t) -> [AXUIElement] {
+        let axApp = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(axApp, 0.25)
+        AXUIElementSetAttributeValue(axApp, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(axApp, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        var out: [AXUIElement] = []
+        func add(_ el: AXUIElement) {
+            if !out.contains(where: { CFEqual($0, el) }) { out.append(el) }
+        }
+        for key in [kAXMainWindowAttribute, kAXFocusedWindowAttribute] {
+            var ref: CFTypeRef?
+            if AXUIElementCopyAttributeValue(axApp, key as CFString, &ref) == .success,
+               let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() {
+                add(ref as! AXUIElement)
+            }
+        }
+        var ref: CFTypeRef?
+        if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &ref) == .success,
+           let windows = ref as? [AXUIElement] {
+            let standard = windows.filter { attr($0, kAXSubroleAttribute) == kAXStandardWindowSubrole as String }
+            let others = windows.filter { attr($0, kAXSubroleAttribute) != kAXStandardWindowSubrole as String }
+            (standard + others).forEach(add)
+        }
+        return out
+    }
+
+    static func matchesConversationURL(_ raw: String, id: String) -> Bool {
+        let target = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return false }
+        let parts: [String]
+        if let url = URL(string: raw) {
+            parts = url.pathComponents
+        } else {
+            let head = raw.split(separator: "?").first.map(String.init) ?? raw
+            parts = head.split(separator: "/").map(String.init)
+        }
+        let cleaned = parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0 != "/" }
+        guard cleaned.count >= 2 else { return false }
+        for i in 0..<(cleaned.count - 1) {
+            if cleaned[i].caseInsensitiveCompare("c") == .orderedSame,
+               cleaned[i + 1].caseInsensitiveCompare(target) == .orderedSame {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func titleMatches(_ cand: String, _ target: String) -> Bool {
+        let a = normalize(cand).lowercased(), b = normalize(target).lowercased()
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if a == b { return true }
+        return a.count >= 8 && b.count >= 8 && (b.hasPrefix(a) || a.hasPrefix(b))
+    }
+
+    private static func normalize(_ s: String) -> String {
+        s.replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "…", with: "")
+            .replacingOccurrences(of: "...", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func children(_ el: AXUIElement) -> [AXUIElement] {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success,
+              let arr = ref as? [AXUIElement] else { return [] }
+        return arr
+    }
+
+    private static func firstStaticText(_ el: AXUIElement) -> String {
+        for child in children(el) where attr(child, kAXRoleAttribute) == kAXStaticTextRole as String {
+            let v = attr(child, kAXValueAttribute)
+            if !v.isEmpty { return v }
+        }
+        return ""
+    }
+
+    private static func attr(_ el: AXUIElement, _ key: String) -> String {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, key as CFString, &ref) == .success, let ref else { return "" }
+        if let str = ref as? String {
+            return str.replacingOccurrences(of: "\n", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let url = ref as? URL { return url.absoluteString }
+        return ""
+    }
+}
+
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private let onChange: () -> Void
     private var loginCheckbox: NSButton?
     private var loginStatusLabel: NSTextField?
+    private var axStatusLabel: NSTextField?
 
     init(onChange: @escaping () -> Void) {
         self.onChange = onChange
@@ -2510,6 +2693,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show() {
         if window == nil { buildWindow() }
         refreshLoginItem()
+        refreshAccessibility()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
@@ -2607,6 +2791,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         loginStatusLabel = loginStatus
         stack.addArrangedSubview(loginStatus)
 
+        section("Antigravity 精确跳转")
+        let axStatus = makeLabel("", size: 11,
+                                 color: NSColor(calibratedWhite: 0.55, alpha: 1))
+        axStatusLabel = axStatus
+        stack.addArrangedSubview(axStatus)
+        let axButton = NSButton(title: "打开系统设置", target: self,
+                                action: #selector(openAccessibilitySettings))
+        stack.addArrangedSubview(axButton)
+
         let scroll = NSScrollView(frame: win.contentLayoutRect)
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
@@ -2661,6 +2854,18 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             loginStatusLabel?.stringValue = "未注册（需以 .app 形式运行）"
         @unknown default:
             loginStatusLabel?.stringValue = ""
+        }
+    }
+
+    private func refreshAccessibility() {
+        axStatusLabel?.stringValue = AntigravityJumper.isTrusted
+            ? "辅助功能权限已开启，点击可直达会话"
+            : "未开启辅助功能权限，点击只激活应用"
+    }
+
+    @objc private func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
         }
     }
 
