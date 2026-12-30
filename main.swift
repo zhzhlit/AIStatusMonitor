@@ -1741,7 +1741,7 @@ struct Settings {
     var showCurrentTool: Bool
     var pollInterval: TimeInterval  // 1 / 1.5 / 3 / 5, default 1.5
     var greenRetentionMinutes: Int  // 30 / 120 / 0 = 不过期, default 120
-    var iconSize: CGFloat       // 22 / 28 / 34, default 28
+    var iconSize: CGFloat       // 28 / 34 / 40, default 34
 
     static var current: Settings {
         let d = UserDefaults.standard
@@ -1751,7 +1751,7 @@ struct Settings {
         let rows = d.object(forKey: "maxRows") as? Int ?? 4
         let width = d.object(forKey: "windowWidth") as? Double ?? 300
         let poll = d.object(forKey: "pollInterval") as? Double ?? 1.5
-        let icon = d.object(forKey: "iconSize") as? Double ?? 28
+        let icon = d.object(forKey: "iconSize") as? Double ?? 34
         return Settings(
             showCodex: bool("showCodex", true),
             showAntigravity: bool("showAntigravity", true),
@@ -1767,7 +1767,7 @@ struct Settings {
             showCurrentTool: bool("showCurrentTool", true),
             pollInterval: [1.0, 1.5, 3.0, 5.0].contains(poll) ? poll : 1.5,
             greenRetentionMinutes: d.object(forKey: "greenRetentionMinutes") as? Int ?? 120,
-            iconSize: CGFloat([22.0, 28.0, 34.0].contains(icon) ? icon : 28)
+            iconSize: CGFloat([28.0, 34.0, 40.0].contains(icon) ? icon : 34)
         )
     }
 
@@ -2184,8 +2184,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let iconSize = settings.iconSize
-        let iconView = NSImageView(frame: NSRect(x: 7, y: rowHeight / 2 - iconSize / 2,
-                                                 width: iconSize, height: iconSize))
+        // Brand-tinted plate so the small app icon reads at a glance.
+        let plate = NSView(frame: NSRect(x: 7, y: rowHeight / 2 - iconSize / 2,
+                                         width: iconSize, height: iconSize))
+        plate.wantsLayer = true
+        plate.layer?.cornerRadius = iconSize * 0.28
+        plate.layer?.backgroundColor = task.app.brandColor.withAlphaComponent(0.16).cgColor
+        plate.layer?.borderWidth = 1
+        plate.layer?.borderColor = task.app.brandColor.withAlphaComponent(0.35).cgColor
+        row.addSubview(plate)
+        let iconView = NSImageView(frame: NSRect(x: 7 + iconSize * 0.1, y: rowHeight / 2 - iconSize * 0.4,
+                                                 width: iconSize * 0.8, height: iconSize * 0.8))
         iconView.image = appIcon(for: task.app)
         iconView.imageScaling = .scaleProportionallyUpOrDown
         if task.state == .green {
@@ -2819,7 +2828,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
               options: [("窄 260", 260), ("标准 300", 300), ("宽 340", 340)],
               current: Double(s.windowWidth))
         popup("图标大小", key: "iconSize",
-              options: [("小 22", 22), ("标准 28", 28), ("大 34", 34)],
+              options: [("小 28", 28), ("标准 34", 34), ("大 40", 40)],
               current: Double(s.iconSize))
         checkbox("紧凑模式", key: "compact", value: s.compact)
         checkbox("悬停展开", key: "hoverExpand", value: s.hoverExpand)
