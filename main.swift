@@ -2035,9 +2035,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let attention = tasks.filter { $0.state == .red }.count
         let unread = tasks.filter { $0.state == .green }.count
+        let running = tasks.filter { $0.state == .yellow }.count
         let summary = makeLabel(
             attention > 0 ? "\(attention) 个等你处理"
-                : (unread > 0 ? "\(unread) 个已完成未看" : "全部正常"),
+                : (unread > 0 ? "\(unread) 个已完成未看"
+                   : (running > 0 ? "\(running) 个运行中" : "全部正常")),
             size: 11,
             color: attention > 0 ? NSColor.systemOrange
                 : (unread > 0 ? NSColor.systemGreen
