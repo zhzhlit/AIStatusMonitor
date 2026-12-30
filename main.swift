@@ -1741,7 +1741,7 @@ struct Settings {
     var showCurrentTool: Bool
     var pollInterval: TimeInterval  // 1 / 1.5 / 3 / 5, default 1.5
     var greenRetentionMinutes: Int  // 30 / 120 / 0 = 不过期, default 120
-    var iconSize: CGFloat       // 28 / 34 / 40, default 34
+    var iconSize: CGFloat       // 34 / 44 / 54, default 44
 
     static var current: Settings {
         let d = UserDefaults.standard
@@ -1751,7 +1751,7 @@ struct Settings {
         let rows = d.object(forKey: "maxRows") as? Int ?? 4
         let width = d.object(forKey: "windowWidth") as? Double ?? 300
         let poll = d.object(forKey: "pollInterval") as? Double ?? 1.5
-        let icon = d.object(forKey: "iconSize") as? Double ?? 34
+        let icon = d.object(forKey: "iconSize") as? Double ?? 44
         return Settings(
             showCodex: bool("showCodex", true),
             showAntigravity: bool("showAntigravity", true),
@@ -1767,7 +1767,7 @@ struct Settings {
             showCurrentTool: bool("showCurrentTool", true),
             pollInterval: [1.0, 1.5, 3.0, 5.0].contains(poll) ? poll : 1.5,
             greenRetentionMinutes: d.object(forKey: "greenRetentionMinutes") as? Int ?? 120,
-            iconSize: CGFloat([28.0, 34.0, 40.0].contains(icon) ? icon : 34)
+            iconSize: CGFloat([34.0, 44.0, 54.0].contains(icon) ? icon : 44)
         )
     }
 
@@ -2819,7 +2819,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
               options: [("窄 260", 260), ("标准 300", 300), ("宽 340", 340)],
               current: Double(s.windowWidth))
         popup("图标大小", key: "iconSize",
-              options: [("小 28", 28), ("标准 34", 34), ("大 40", 40)],
+              options: [("小 34", 34), ("标准 44", 44), ("大 54", 54)],
               current: Double(s.iconSize))
         checkbox("紧凑模式", key: "compact", value: s.compact)
         checkbox("悬停展开", key: "hoverExpand", value: s.hoverExpand)
