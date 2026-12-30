@@ -2184,17 +2184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let iconSize = settings.iconSize
-        // Brand-tinted plate so the small app icon reads at a glance.
-        let plate = NSView(frame: NSRect(x: 7, y: rowHeight / 2 - iconSize / 2,
-                                         width: iconSize, height: iconSize))
-        plate.wantsLayer = true
-        plate.layer?.cornerRadius = iconSize * 0.28
-        plate.layer?.backgroundColor = task.app.brandColor.withAlphaComponent(0.16).cgColor
-        plate.layer?.borderWidth = 1
-        plate.layer?.borderColor = task.app.brandColor.withAlphaComponent(0.35).cgColor
-        row.addSubview(plate)
-        let iconView = NSImageView(frame: NSRect(x: 7 + iconSize * 0.1, y: rowHeight / 2 - iconSize * 0.4,
-                                                 width: iconSize * 0.8, height: iconSize * 0.8))
+        let iconView = NSImageView(frame: NSRect(x: 7, y: rowHeight / 2 - iconSize / 2,
+                                                 width: iconSize, height: iconSize))
         iconView.image = appIcon(for: task.app)
         iconView.imageScaling = .scaleProportionallyUpOrDown
         if task.state == .green {
