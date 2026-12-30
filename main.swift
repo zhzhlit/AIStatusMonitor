@@ -1741,6 +1741,7 @@ struct Settings {
     var showCurrentTool: Bool
     var pollInterval: TimeInterval  // 1 / 1.5 / 3 / 5, default 1.5
     var greenRetentionMinutes: Int  // 30 / 120 / 0 = 不过期, default 120
+    var iconSize: CGFloat       // 22 / 28 / 34, default 28
 
     static var current: Settings {
         let d = UserDefaults.standard
@@ -1750,6 +1751,7 @@ struct Settings {
         let rows = d.object(forKey: "maxRows") as? Int ?? 4
         let width = d.object(forKey: "windowWidth") as? Double ?? 300
         let poll = d.object(forKey: "pollInterval") as? Double ?? 1.5
+        let icon = d.object(forKey: "iconSize") as? Double ?? 28
         return Settings(
             showCodex: bool("showCodex", true),
             showAntigravity: bool("showAntigravity", true),
@@ -1764,7 +1766,8 @@ struct Settings {
             showPreview: bool("showPreview", true),
             showCurrentTool: bool("showCurrentTool", true),
             pollInterval: [1.0, 1.5, 3.0, 5.0].contains(poll) ? poll : 1.5,
-            greenRetentionMinutes: d.object(forKey: "greenRetentionMinutes") as? Int ?? 120
+            greenRetentionMinutes: d.object(forKey: "greenRetentionMinutes") as? Int ?? 120,
+            iconSize: CGFloat([22.0, 28.0, 34.0].contains(icon) ? icon : 28)
         )
     }
 
@@ -2004,7 +2007,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let signature = (displayCollapsed ? "C" : "E") + (muted ? "M" : "-")
             + (compact ? "K" : "-")
             + "|\(settings.maxRows)/\(Int(expandedWidth))/\(settings.showPreview)"
-            + "/\(settings.showCurrentTool)|" + tasks.map {
+            + "/\(settings.showCurrentTool)/\(Int(settings.iconSize))|" + tasks.map {
                 "\($0.uniqueKey):\($0.state.rawValue):\($0.title):\($0.preview):\($0.currentTool)"
             }.joined(separator: ",")
         if !force && signature == uiSignature { return }
@@ -2180,8 +2183,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             row.addSubview(accent)
         }
 
-        let iconView = NSImageView(frame: NSRect(x: 7, y: rowHeight / 2 - 11,
-                                                 width: 22, height: 22))
+        let iconSize = settings.iconSize
+        let iconView = NSImageView(frame: NSRect(x: 7, y: rowHeight / 2 - iconSize / 2,
+                                                 width: iconSize, height: iconSize))
         iconView.image = appIcon(for: task.app)
         iconView.imageScaling = .scaleProportionallyUpOrDown
         if task.state == .green {
@@ -2191,7 +2195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let dot = makeLabel("●", size: 9, color: task.state.color)
         dot.alignment = .center
-        dot.frame = NSRect(x: 20, y: rowHeight / 2 - 16, width: 12, height: 12)
+        dot.frame = NSRect(x: 7 + iconSize - 9, y: rowHeight / 2 - iconSize / 2 - 5, width: 12, height: 12)
         if task.state != .green
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             dot.wantsLayer = true
@@ -2220,13 +2224,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pill.addSubview(pillLabel)
         row.addSubview(pill)
 
-        let textWidth = pillX - 32 - 8
+        let textX = 7 + iconSize + 7
+        let textWidth = pillX - textX - 8
         let dimmed = task.state == .green
         let title = makeLabel(task.title, size: compact ? 12 : 13,
                               color: NSColor(calibratedWhite: 0.12,
                                              alpha: dimmed ? 0.55 : 1),
                               bold: true)
-        title.frame = NSRect(x: 36,
+        title.frame = NSRect(x: textX,
                              y: settings.showPreview ? (compact ? 32 : 40)
                                                      : (compact ? 20 : 24),
                              width: textWidth, height: 18)
@@ -2234,7 +2239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let subtitle = makeLabel(subtitleText(task, now: now), size: compact ? 10 : 11,
                                  color: NSColor(calibratedWhite: 0.52, alpha: 1))
-        subtitle.frame = NSRect(x: 36,
+        subtitle.frame = NSRect(x: textX,
                                 y: settings.showPreview ? (compact ? 18 : 24)
                                                         : (compact ? 4 : 6),
                                 width: textWidth, height: 16)
@@ -2244,8 +2249,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settings.showPreview, !task.preview.isEmpty {
             let preview = makeLabel(task.preview, size: compact ? 10 : 11,
                                     color: NSColor(calibratedWhite: 0.35, alpha: 1))
-            preview.frame = NSRect(x: 36, y: compact ? 3 : 5,
-                                   width: expandedWidth - 52, height: 16)
+            preview.frame = NSRect(x: textX, y: compact ? 3 : 5,
+                                   width: expandedWidth - textX - 16, height: 16)
             row.addSubview(preview)
         }
         return row
@@ -2813,6 +2818,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         popup("窗口宽度", key: "windowWidth",
               options: [("窄 260", 260), ("标准 300", 300), ("宽 340", 340)],
               current: Double(s.windowWidth))
+        popup("图标大小", key: "iconSize",
+              options: [("小 22", 22), ("标准 28", 28), ("大 34", 34)],
+              current: Double(s.iconSize))
         checkbox("紧凑模式", key: "compact", value: s.compact)
         checkbox("悬停展开", key: "hoverExpand", value: s.hoverExpand)
         checkbox("显示最后一条消息预览", key: "showPreview", value: s.showPreview)
