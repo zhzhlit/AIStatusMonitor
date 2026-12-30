@@ -27,7 +27,7 @@ final class FirstMouseButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-let appVersion = "2.1.0"
+let appVersion = "1.0.0"
 
 // MARK: - Models (adapted from AITrafficLight)
 
